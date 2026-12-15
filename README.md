@@ -67,8 +67,8 @@ The example omits `interval_width` and represents `[1057320, 1057322)`.
 
 
 ### Software Compatibility
-- **Write support**: MethylSeqR function `make_CH3_archive()`
-- **Read support**: MethylSeqR, DuckDB (R/Python/SQL), PyArrow, Pandas, or any other tool for parquet file reading
+- **Write support** for CH3 2.0 is provided by `ModSeqR::make_mod_archive()` and the standalone `modkit-ch3` writer in builds that implement this specification.
+- **Read support** for both CH3 versions is provided by ModSeqR builds that implement this specification. General Parquet readers can load the stored columns.
 - **Platform compatibility**: Any system supporting Parquet (Linux, macOS, Windows)
 
 
@@ -82,7 +82,7 @@ The example omits `interval_width` and represents `[1057320, 1057322)`.
 
 
 ### Availability and Licensing
-- Specification maintained at: https://github.com/Wasatch-Biolabs-Bfx/MethylSeqR
+- This specification is maintained in the [CH3 repository](https://github.com/Wasatch-Biolabs-Bfx/CH3).
 - License: See the github repository
 
 
