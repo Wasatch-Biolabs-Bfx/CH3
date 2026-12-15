@@ -1,4 +1,4 @@
-## CH3 File Format Specification (Version 1.0)
+## CH3 File Format Specification (Version 2.0)
 
 ### Purpose and Overview
 The CH3 file format is a compact, efficient storage format for native base modification calls generated from third-generation sequencing platforms (e.g., Oxford Nanopore). It was developed to drastically reduce storage requirements, streamline downstream analysis, and facilitate integration with the MethylSeqR R package. CH3 is optimized for speed, compression, and extensibility while maintaining compatibility with a broad set of programming tools and environments.
@@ -8,7 +8,7 @@ The CH3 file format is a compact, efficient storage format for native base modif
 - **Underlying format**: Apache Parquet (columnar, binary format)
 - **Compression**: Zstandard (zstd) is applied during file creation
 - **Encoding**: Dictionary encoding for categorical fields (e.g., chromosome, modification code)
-- **Query support**: Internal column-based access and row group indexing for rapid region-based queries
+- **Query support**: Internal column-based access and row group indexing for rapid region-based queries. A target of 524,288 rows per group balances file size and range queries for the tested ModSeqR workloads. Row-group size is a writer setting.
 
 
 ### Core Schema 
@@ -18,8 +18,8 @@ The CH3 file format is a compact, efficient storage format for native base modif
 | `read_id`      | uuid     | Unique identifier for the read                                              | Yes      |
 | `chrom`        | string   | Chromosome or contig name                                                   | Yes      |
 | `read_position`| uint32   | 0-based read coordinate of modified base                                    | Yes      |
-| `start`        | int64    | 0-based genomic coordinate of the start of the k-mer                        | Yes      |
-| `end`          | int64    | 0-based genomic coordinate of the end of the k-mer                          | Yes      |
+| `ref_position` | int64   | Normalized 0-based left coordinate of the call interval                     | Yes      |
+| `interval_width` | uint8  | Length of the call interval in bases. Defaults to 2 if the column is absent. | No       |
 | `read_length`  | uint32   | Total length of the read                                                    | Yes      |
 | `query_kmer`   | string   | Nucleotide k-mer at the modification site (e.g., CG, A, or the DRACH site)  | Yes      |
 | `call_prob`    | float32  | Call probability at the site (range: 0.0–1.0)                               | Yes      |
@@ -29,7 +29,9 @@ The CH3 file format is a compact, efficient storage format for native base modif
 
 **Schema Notes:**
 
-- The `start` and `end` fields should create a 0-based coordinate for the motif. While this may seem odd, most mods are found on both strands, so this helps collapse positions. For example, a CpG motif would have the reverse strand methylation one base downstream of the forward strand methylation if only the C positions were labeled. However, they really represent methylations of the same genomic locus.
+- `ref_position` uses the same normalized coordinate as CH3 1.x `start`. For a CpG, calls from complementary strands at the same dyad share this coordinate. Convert a raw modkit `ref_position` to the normalized coordinate before writing CH3.
+- The half-open interval is `[ref_position, ref_position + interval_width)`. Write an explicit nonzero `interval_width` for each row if any interval has a width other than 2. A single-base interval has a width of 1.
+- When converting CH3 1.x, copy `start` to `ref_position` and compute `interval_width = end - start`. Use the legacy `start` even if the file also has an optional raw `ref_position` column. Readers can expose `start = ref_position` and `end = ref_position + interval_width` for existing analyses.
 
 - The `flag` field follows SAMtools-style bit flags, compacted into a single integer field. Used to indicate:
    - Alignment classification: primary, secondary, supplementary, or unaligned
@@ -41,9 +43,11 @@ The CH3 file format is a compact, efficient storage format for native base modif
 
 ### Example Entry
 
-| read\_id                             | chrom | read\_position | start   | end     | read\_length | query\_kmer | call\_prob | call\_code | base\_qual | flag |
-| ------------------------------------ | ----- | -------------- | ------- | ------- | ------------ | ----------- | ---------- | ---------- | ---------- | ---- |
-| 550e8400-e29b-41d4-a716-446655440000 | chr3  | 452            | 1057320 | 1057322 | 9842         | CG          | 0.93       | m          | 18         | 16   |
+| read_id | chrom | read_position | ref_position | read_length | query_kmer | call_prob | call_code | base_qual | flag |
+| --- | --- | ---: | ---: | ---: | --- | ---: | --- | ---: | ---: |
+| 550e8400-e29b-41d4-a716-446655440000 | chr3 | 452 | 1057320 | 9842 | CG | 0.93 | m | 18 | 16 |
+
+The example omits `interval_width` and represents `[1057320, 1057322)`.
 
 
 ### Reading Columns
@@ -69,7 +73,9 @@ The CH3 file format is a compact, efficient storage format for native base modif
 
 
 ### Specification Versioning
-- Current version: **CH3 v1.0**
+- Current version: **CH3 v2.0**. See the [CH3 1.0 specification](https://github.com/Wasatch-Biolabs-Bfx/CH3/blob/1823c63fbabf979ffea247399216c1095cd68357/README.md) for the legacy layout.
+- Writers must set `ch3_format_version` to the UTF-8 value `2.0` in the Parquet file key-value metadata.
+- Readers should use this metadata to select the coordinate layout. Untagged files with `start` and `end` use the CH3 1.x layout. A file that contains only `ref_position` needs an explicit CH3 version to distinguish it from raw modkit data.
 - Versioning follows Semantic Versioning: `MAJOR.MINOR`
   - Major = incompatible changes
   - Minor = backward-compatible updates (e.g., new optional fields)
